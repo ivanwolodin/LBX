@@ -1,97 +1,124 @@
 #ifndef LATTICE_BOLTZMANN_METHOD_LBM_H
 #define LATTICE_BOLTZMANN_METHOD_LBM_H
 
-// Потоковый шаг: 8 проходов -> 4.
-// Для каждого направления порядок обхода выбирается так, чтобы источник
-// ещё не был перезаписан. Направления с одинаковым порядком объединены.
+#include <array>
+#include <cstring>
+
+// OpenMP: все функции шага содержат "осиротевшие" директивы omp for / omp single.
+// Они выполняются параллельно, если вызваны из omp parallel (см. take_step),
+// и обычным образом, если вызваны вне параллельной области.
+// Без флага -fopenmp директивы игнорируются, и код остаётся последовательным.
+
+// Потоковый шаг (на месте). В раскладке f[k][x][y] каждое направление - отдельный
+// массив, а y лежит подряд, поэтому сдвиги превращаются в memcpy / memmove.
+// Направления друг от друга не зависят -> распараллелено по k.
+// Порядок обхода по x внутри одного направления менять нельзя (сдвиг на месте).
 void streaming_step() {
-    // x вниз, y вниз: k = 5 (1,1) и k = 1 (1,0)
-    for (int x = Nx - 1; x >= 1; x--) {
-        for (int y = Ny - 1; y >= 1; y--) {
-            f[x][y][5] = f[x - 1][y - 1][5];
-            f[x][y][1] = f[x - 1][y][1];
-        }
-        f[x][0][1] = f[x - 1][0][1];
-    }
+    constexpr std::size_t row   = Ny * sizeof(double);        // строка целиком
+    constexpr std::size_t row_1 = (Ny - 1) * sizeof(double);  // строка без одного узла
 
-    // x вверх, y вниз: k = 6 (-1,1) и k = 2 (0,1)
-    for (int x = 0; x <= Nx - 2; x++) {
-        for (int y = Ny - 1; y >= 1; y--) {
-            f[x][y][6] = f[x + 1][y - 1][6];
-            f[x][y][2] = f[x][y - 1][2];
+    // schedule(static, 1): при 4 потоках каждому достаётся одно осевое и одно диагональное направление
+    #pragma omp for schedule(static, 1)
+    for (int k = 1; k <= 8; k++) {
+        switch (k) {
+            case 1:  // (1,0): весь блок сдвигается на одну строку по x
+                std::memmove(&f[1][1][0], &f[1][0][0], (Nx - 1) * row);
+                break;
+            case 2:  // (0,1): сдвиг внутри каждой строки (области перекрываются -> memmove)
+                for (int x = 0; x < Nx; x++)
+                    std::memmove(&f[2][x][1], &f[2][x][0], row_1);
+                break;
+            case 3:  // (-1,0)
+                std::memmove(&f[3][0][0], &f[3][1][0], (Nx - 1) * row);
+                break;
+            case 4:  // (0,-1)
+                for (int x = 0; x < Nx; x++)
+                    std::memmove(&f[4][x][0], &f[4][x][1], row_1);
+                break;
+            case 5:  // (1,1): x вниз
+                for (int x = Nx - 1; x >= 1; x--)
+                    std::memcpy(&f[5][x][1], &f[5][x - 1][0], row_1);
+                break;
+            case 6:  // (-1,1): x вверх
+                for (int x = 0; x <= Nx - 2; x++)
+                    std::memcpy(&f[6][x][1], &f[6][x + 1][0], row_1);
+                break;
+            case 7:  // (-1,-1): x вверх
+                for (int x = 0; x <= Nx - 2; x++)
+                    std::memcpy(&f[7][x][0], &f[7][x + 1][1], row_1);
+                break;
+            case 8:  // (1,-1): x вниз
+                for (int x = Nx - 1; x >= 1; x--)
+                    std::memcpy(&f[8][x][0], &f[8][x - 1][1], row_1);
+                break;
         }
-    }
-    for (int y = Ny - 1; y >= 1; y--) f[Nx - 1][y][2] = f[Nx - 1][y - 1][2];
-
-    // x вверх, y вверх: k = 7 (-1,-1) и k = 3 (-1,0)
-    for (int x = 0; x <= Nx - 2; x++) {
-        for (int y = 0; y <= Ny - 2; y++) {
-            f[x][y][7] = f[x + 1][y + 1][7];
-            f[x][y][3] = f[x + 1][y][3];
-        }
-        f[x][Ny - 1][3] = f[x + 1][Ny - 1][3];
-    }
-
-    // x вниз, y вверх: k = 8 (1,-1) и k = 4 (0,-1)
-    for (int x = Nx - 1; x >= 1; x--) {
-        for (int y = 0; y <= Ny - 2; y++) {
-            f[x][y][8] = f[x - 1][y + 1][8];
-            f[x][y][4] = f[x][y + 1][4];
-        }
-    }
-    for (int y = 0; y <= Ny - 2; y++) f[0][y][4] = f[0][y + 1][4];
+    }   // неявный барьер: стриминг закончен у всех потоков
 }
 
+// Плотность на движущейся крышке (krueger et al p. 180).
+// ВНИМАНИЕ: здесь используются f4, f8, f7 - это неизвестные популяции на верхней стенке.
+// Для верхней стенки по Крюгеру должно быть: 2 * (f2 + f5 + f6) + f0 + f1 + f3.
+// Оставлено как в исходной версии, чтобы результаты совпадали; менять нужно только здесь.
+static inline double lid_density(int i) {
+    const int j = Ny - 1;
+    return 2 * (f[4][i][j] + f[8][i][j] + f[7][i][j])
+             + f[1][i][j] + f[3][i][j] + f[0][i][j];
+}
+
+// Граничные условия - O(Nx + Ny) работы: параллелить нет смысла (накладные расходы
+// больше выигрыша), поэтому выполняет один поток; остальные ждут на барьере.
 void boundary_conditions() {
+    #pragma omp single
+    {
+        // no-slip at the bottom
+        for (int i = 0; i <= Nx - 1; i++) {
+            f[2][i][0] = f[4][i][0];
+            f[5][i][0] = f[7][i][0];
+            f[6][i][0] = f[8][i][0];
+        }
 
-    // no-slip at the bottom
-    for (int i = 0; i <= Nx - 1; i++) {
-        f[i][0][2] = f[i][0][4];
-        f[i][0][5] = f[i][0][7];
-        f[i][0][6] = f[i][0][8];
-    }
+        // no-slip walls (x = 0 и x = Nx-1 - строки, лежащие подряд в памяти)
+        for (int j = 0; j <= Ny - 1; j++) {
+            f[8][0][j] = f[6][0][j];
+            f[1][0][j] = f[3][0][j];
+            f[5][0][j] = f[7][0][j];
 
-    // no-slip walls
-    for (int j = 0; j <= Ny - 1; j++) {
-        f[0][j][8] = f[0][j][6];
-        f[0][j][1] = f[0][j][3];
-        f[0][j][5] = f[0][j][7];
+            f[3][Nx - 1][j] = f[1][Nx - 1][j];
+            f[7][Nx - 1][j] = f[5][Nx - 1][j];
+            f[6][Nx - 1][j] = f[8][Nx - 1][j];
+        }
 
-        f[Nx - 1][j][3] = f[Nx - 1][j][1];
-        f[Nx - 1][j][7] = f[Nx - 1][j][5];
-        f[Nx - 1][j][6] = f[Nx - 1][j][8];
-    }
+        // upper lid driven, krueger et al p. 180
+        const int j = Ny - 1;
+        for (int i = 1; i <= Nx - 2; i++) {
+            const double r = lid_density(i);
+            rho[i][j] = r;
 
-    // upper lid driven, krueger et al p. 180
-    for (int i = 1; i <= Nx - 2; i++) {
-        double* fl = f[i][Ny - 1];
+            const double shift = (1.0 * r * u_wall) / (6.0 * sound_speed_squared);
+            const double tang  = 0.5 * (f[1][i][j] - f[3][i][j]);
 
-        const double r = 2 * (fl[4] + fl[8] + fl[7]) + fl[1] + fl[3] + fl[0];
-        rho[i][Ny - 1] = r;
-
-        const double shift = (1.0 * r * u_wall) / (6.0 * sound_speed_squared);
-        const double tang  = 0.5 * (fl[1] - fl[3]);
-
-        fl[4] = fl[2];              // normal velocity is zero
-        fl[7] = fl[5] - shift + tang;
-        fl[8] = fl[6] + shift - tang;
-    }
+            f[4][i][j] = f[2][i][j];                 // normal velocity is zero
+            f[7][i][j] = f[5][i][j] - shift + tang;
+            f[8][i][j] = f[6][i][j] + shift - tang;
+        }
+    }   // неявный барьер
 }
 
-// Оставлено для initial_distribution (в take_step больше не вызывается)
+// Оставлено для initial_distribution (в take_step больше не вызывается).
+// Вызывается вне параллельной области, поэтому последовательная.
 void compute_feq() {
     for (int i = 0; i < Nx; i++) {
         for (int j = 0; j < Ny; j++) {
 
-            const double ux = u[i][j][0];
-            const double uy = u[i][j][1];
+            const double ux = u[0][i][j];
+            const double uy = u[1][i][j];
             const double r = rho[i][j];
             const double u2 = ux * ux + uy * uy;
 
             for (int k = 0; k < Nc; k++) {
                 const double cu = ux * c[k][0] + uy * c[k][1];
 
-                feq[i][j][k] = r * w[k] *
+                feq[k][i][j] = r * w[k] *
                     (1.0 + first_term_expansion * cu
                          + second_term_expansion * cu * cu
                          - third_term_expansion * u2);
@@ -100,18 +127,32 @@ void compute_feq() {
     }
 }
 
-// feq считается "на лету" прямо в столкновении: нет записи/чтения массива feq.
-// Равновесие расписано явно с учётом симметрии решётки (c[k] = 0, ±1).
+// Столкновение с feq "на лету". Узлы независимы -> параллельно по x.
+// Внутренний цикл идёт по y и векторизуется (SIMD).
 void collision_step() {
     constexpr double omega = time_step_divided_by_tau;
     constexpr double keep  = time_term;
 
+    #pragma omp for schedule(static)
     for (int i = 0; i < Nx; i++) {
-        for (int j = 0; j < Ny; j++) {
+        const double* __restrict ux_ = u[0][i];
+        const double* __restrict uy_ = u[1][i];
+        const double* __restrict rh_ = rho[i];
 
-            const double ux = u[i][j][0];
-            const double uy = u[i][j][1];
-            const double r  = rho[i][j];
+        double* __restrict f0 = f[0][i];
+        double* __restrict f1 = f[1][i];
+        double* __restrict f2 = f[2][i];
+        double* __restrict f3 = f[3][i];
+        double* __restrict f4 = f[4][i];
+        double* __restrict f5 = f[5][i];
+        double* __restrict f6 = f[6][i];
+        double* __restrict f7 = f[7][i];
+        double* __restrict f8 = f[8][i];
+
+        for (int j = 0; j < Ny; j++) {
+            const double ux = ux_[j];
+            const double uy = uy_[j];
+            const double r  = rh_[j];
 
             const double u2 = third_term_expansion * (ux * ux + uy * uy);   // 1.5 * |u|^2
             const double s  = ux + uy;
@@ -131,107 +172,137 @@ void collision_step() {
             const double r1 = r * w[1];
             const double r5 = r * w[5];
 
-            double* fk = f[i][j];
-
-            fk[0] = fk[0] * keep + omega * (r0 * (1.0 - u2));
-            fk[1] = fk[1] * keep + omega * (r1 * (ax + bx));
-            fk[2] = fk[2] * keep + omega * (r1 * (ay + by));
-            fk[3] = fk[3] * keep + omega * (r1 * (ax - bx));
-            fk[4] = fk[4] * keep + omega * (r1 * (ay - by));
-            fk[5] = fk[5] * keep + omega * (r5 * (as + bs));
-            fk[6] = fk[6] * keep + omega * (r5 * (ad - bd));
-            fk[7] = fk[7] * keep + omega * (r5 * (as - bs));
-            fk[8] = fk[8] * keep + omega * (r5 * (ad + bd));
+            f0[j] = f0[j] * keep + omega * (r0 * (1.0 - u2));
+            f1[j] = f1[j] * keep + omega * (r1 * (ax + bx));
+            f2[j] = f2[j] * keep + omega * (r1 * (ay + by));
+            f3[j] = f3[j] * keep + omega * (r1 * (ax - bx));
+            f4[j] = f4[j] * keep + omega * (r1 * (ay - by));
+            f5[j] = f5[j] * keep + omega * (r5 * (as + bs));
+            f6[j] = f6[j] * keep + omega * (r5 * (ad - bd));
+            f7[j] = f7[j] * keep + omega * (r5 * (as - bs));
+            f8[j] = f8[j] * keep + omega * (r5 * (ad + bd));
         }
-    }
+    }   // неявный барьер: u и rho в следующих шагах читаются уже после записи
 }
 
-// c[k] известны заранее, поэтому суммы расписаны явно; одно деление вместо двух.
-static inline void macro_node(int i, int j) {
-    const double* fk = f[i][j];
-
-    const double r  = fk[0] + fk[1] + fk[2] + fk[3] + fk[4] + fk[5] + fk[6] + fk[7] + fk[8];
-    const double ux = fk[1] - fk[3] + fk[5] - fk[6] - fk[7] + fk[8];
-    const double uy = fk[2] - fk[4] + fk[5] + fk[6] - fk[7] - fk[8];
-    const double inv_r = 1.0 / r;
-
-    rho[i][j] = r;
-    u[i][j][0] = ux * inv_r;
-    u[i][j][1] = uy * inv_r;
-}
-
+// Макроскопические величины. Параллельно по x. Поправка для крышки сделана внутри
+// той же итерации (строка i целиком принадлежит одному потоку) - отдельный барьер не нужен.
 void compute_macroscopic_values() {
-    // всё, кроме верхней строки: без ветвлений во внутреннем цикле
+    #pragma omp for schedule(static)
     for (int i = 0; i < Nx; i++) {
-        for (int j = 0; j < Ny - 1; j++) {
-            macro_node(i, j);
+        const double* __restrict f0 = f[0][i];
+        const double* __restrict f1 = f[1][i];
+        const double* __restrict f2 = f[2][i];
+        const double* __restrict f3 = f[3][i];
+        const double* __restrict f4 = f[4][i];
+        const double* __restrict f5 = f[5][i];
+        const double* __restrict f6 = f[6][i];
+        const double* __restrict f7 = f[7][i];
+        const double* __restrict f8 = f[8][i];
+
+        double* __restrict rh_ = rho[i];
+        double* __restrict ux_ = u[0][i];
+        double* __restrict uy_ = u[1][i];
+
+        for (int j = 0; j < Ny; j++) {
+            const double r  = f0[j] + f1[j] + f2[j] + f3[j] + f4[j] + f5[j] + f6[j] + f7[j] + f8[j];
+            const double ux = f1[j] - f3[j] + f5[j] - f6[j] - f7[j] + f8[j];
+            const double uy = f2[j] - f4[j] + f5[j] + f6[j] - f7[j] - f8[j];
+            const double inv_r = 1.0 / r;
+
+            rh_[j] = r;
+            ux_[j] = ux * inv_r;
+            uy_[j] = uy * inv_r;
         }
-    }
 
-    // верхняя строка (движущаяся крышка)
-    macro_node(0, Ny - 1);
-    macro_node(Nx - 1, Ny - 1);
-    for (int i = 1; i <= Nx - 2; i++) {
-        const double* fk = f[i][Ny - 1];
+        // Поправка плотности на движущейся верхней стенке (перезаписывает узел (i, Ny-1))
+        if (i >= 1 && i <= Nx - 2) {
+            const int jt = Ny - 1;
+            const double ux = f[1][i][jt] - f[3][i][jt] + f[5][i][jt] - f[6][i][jt] - f[7][i][jt] + f[8][i][jt];
+            const double uy = f[2][i][jt] - f[4][i][jt] + f[5][i][jt] + f[6][i][jt] - f[7][i][jt] - f[8][i][jt];
 
-        const double ux = fk[1] - fk[3] + fk[5] - fk[6] - fk[7] + fk[8];
-        const double uy = fk[2] - fk[4] + fk[5] + fk[6] - fk[7] - fk[8];
+            const double r = lid_density(i);
+            const double inv_r = 1.0 / r;
 
-        // Поправка плотности на движущейся верхней стенке
-        const double r = 2.0 * (fk[4] + fk[8] + fk[7]) + fk[1] + fk[3] + fk[0];
-        const double inv_r = 1.0 / r;
-
-        rho[i][Ny - 1] = r;
-        u[i][Ny - 1][0] = ux * inv_r;
-        u[i][Ny - 1][1] = uy * inv_r;
-    }
+            rho[i][jt]  = r;
+            u[0][i][jt] = ux * inv_r;
+            u[1][i][jt] = uy * inv_r;
+        }
+    }   // неявный барьер
 }
 
+// Функция тока: интегрирование по x (первый столбец) последовательное,
+// дальше каждая строка x интегрируется по y независимо -> параллельно по x.
 inline void streamline_calculations(){
-    streamline[0][0] = 0.0;
+    #pragma omp single
+    {
+        streamline[0][0] = 0.0;
 
-    for (int x = 1; x < Nx; x++) {
-        double v_prev = u[x - 1][0][1];
-        double v_curr = u[x][0][1];
-        streamline[x][0] = streamline[x - 1][0] - 0.5 * (v_prev + v_curr);
-    }
+        for (int x = 1; x < Nx; x++) {
+            double v_prev = u[1][x - 1][0];
+            double v_curr = u[1][x][0];
+            streamline[x][0] = streamline[x - 1][0] - 0.5 * (v_prev + v_curr);
+        }
+    }   // неявный барьер: столбец y = 0 готов
 
+    #pragma omp for schedule(static)
     for (int x = 0; x < Nx; x++) {
         for (int y = 1; y < Ny; y++) {
-            double u_prev = u[x][y - 1][0];
-            double u_curr = u[x][y][0];
+            double u_prev = u[0][x][y - 1];
+            double u_curr = u[0][x][y];
             streamline[x][y] = streamline[x][y - 1] + 0.5 * (u_prev + u_curr);
         }
-    }
+    }   // неявный барьер
 }
 
+// Одна параллельная область на шаг (а не по одной на каждую стадию) - так дешевле.
+// Всё общение с профайлером идёт только из главного потока (omp master): стадия
+// заканчивается барьером, поэтому elapsed_ms после неё измеряет время всей стадии.
 void take_step(LBMProfiler &profiler) {
     std::array<double, LBMProfiler::STAGE_COUNT> times{};   // FEQ остаётся 0: он влит в COLLISION
-
     auto t = profiler.start();
-    collision_step();               // feq + столкновение
-    times[LBMProfiler::COLLISION] = profiler.elapsed_ms(t);
-    profiler.add(LBMProfiler::COLLISION, times[LBMProfiler::COLLISION]);
 
-    t = profiler.start();
-    streaming_step();
-    times[LBMProfiler::STREAMING] = profiler.elapsed_ms(t);
-    profiler.add(LBMProfiler::STREAMING, times[LBMProfiler::STREAMING]);
+    #pragma omp parallel
+    {
+        collision_step();               // feq + столкновение
+        #pragma omp master
+        {
+            times[LBMProfiler::COLLISION] = profiler.elapsed_ms(t);
+            profiler.add(LBMProfiler::COLLISION, times[LBMProfiler::COLLISION]);
+            t = profiler.start();
+        }
 
-    t = profiler.start();
-    boundary_conditions();
-    times[LBMProfiler::BOUNDARY] = profiler.elapsed_ms(t);
-    profiler.add(LBMProfiler::BOUNDARY, times[LBMProfiler::BOUNDARY]);
+        streaming_step();
+        #pragma omp master
+        {
+            times[LBMProfiler::STREAMING] = profiler.elapsed_ms(t);
+            profiler.add(LBMProfiler::STREAMING, times[LBMProfiler::STREAMING]);
+            t = profiler.start();
+        }
 
-    t = profiler.start();
-    compute_macroscopic_values();
-    times[LBMProfiler::MACROSCOPIC] = profiler.elapsed_ms(t);
-    profiler.add(LBMProfiler::MACROSCOPIC, times[LBMProfiler::MACROSCOPIC]);
+        boundary_conditions();
+        #pragma omp master
+        {
+            times[LBMProfiler::BOUNDARY] = profiler.elapsed_ms(t);
+            profiler.add(LBMProfiler::BOUNDARY, times[LBMProfiler::BOUNDARY]);
+            t = profiler.start();
+        }
 
-    t = profiler.start();
-    streamline_calculations();
-    times[LBMProfiler::STREAMLINE] = profiler.elapsed_ms(t);
-    profiler.add(LBMProfiler::STREAMLINE, times[LBMProfiler::STREAMLINE]);
+        compute_macroscopic_values();
+        #pragma omp master
+        {
+            times[LBMProfiler::MACROSCOPIC] = profiler.elapsed_ms(t);
+            profiler.add(LBMProfiler::MACROSCOPIC, times[LBMProfiler::MACROSCOPIC]);
+            t = profiler.start();
+        }
+
+        streamline_calculations();
+        #pragma omp master
+        {
+            times[LBMProfiler::STREAMLINE] = profiler.elapsed_ms(t);
+            profiler.add(LBMProfiler::STREAMLINE, times[LBMProfiler::STREAMLINE]);
+        }
+    }
 
     profiler.finish_iteration(times);
 }

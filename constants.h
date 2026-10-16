@@ -2,15 +2,20 @@
 #define LATTICE_BOLTZMANN_METHOD_CONSTANTS_H
 
 // Размеры сетки известны на этапе компиляции -> статические массивы.
-constexpr int Nx = 100;
-constexpr int Ny = 100;
+constexpr int Nx = 500;
+constexpr int Ny = 500;
 constexpr int Nc = 9;
 
-alignas(64) static double f[Nx][Ny][9];
-alignas(64) static double feq[Nx][Ny][9];  
-alignas(64) static double u[Nx][Ny][2];
+// Раскладка SoA: сначала номер направления / компоненты, потом x, потом y.
+// y меняется быстрее всего -> вдоль y данные лежат подряд (SIMD, memcpy).
+//   f[k][x][y]    k = 0..8  - функции распределения
+//   feq[k][x][y]  нужен только для initial_distribution
+//   u[0][x][y] = ux,  u[1][x][y] = uy
+alignas(64) static double f[9][Nx][Ny];
+alignas(64) static double feq[9][Nx][Ny];
+alignas(64) static double u[2][Nx][Ny];
 alignas(64) static double rho[Nx][Ny];
-alignas(64) static double inversed_rho[Nx][Ny];
+[[maybe_unused]] alignas(64) static double inversed_rho[Nx][Ny];   // в коде не используется, оставлен на случай обращения из других файлов
 alignas(64) static double streamline[Nx][Ny];
 
 constexpr double w[9] = {
@@ -25,7 +30,7 @@ constexpr double c[9][2] = {
         {1,  1}, {-1, 1}, {-1, -1}, {1,  -1}
 };
 
-constexpr int steps_number = 10000;
+constexpr int steps_number = 100000;
 int output_frequency = steps_number / 10;
 
 constexpr double tau = 0.603;

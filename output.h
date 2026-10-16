@@ -28,11 +28,11 @@ void output_field(int step_time, string which_field) {
         for (int y = 0; y <= Ny - 1; y++) {
 
             if (which_field == "v") {
-                filestr << x << " " << y << " " << u[x][y][1] << endl;
+                filestr << x << " " << y << " " << u[1][x][y] << endl;
             }
 
             if (which_field == "u") {
-                filestr << x << " " << y << " " << u[x][y][0] << endl;
+                filestr << x << " " << y << " " << u[0][x][y] << endl;
             }
 
             if (which_field == "rho") {
@@ -60,7 +60,7 @@ void output_evolution() {
 
     for (int x = 0; x <= Nx - 1; x++) {
         for (int y = 0; y <= Ny - 1; y++) {
-            filestr << sqrt(u[x][y][0] * u[x][y][0] + u[x][y][1] * u[x][y][1]) << endl;
+            filestr << sqrt(u[0][x][y] * u[0][x][y] + u[1][x][y] * u[1][x][y]) << endl;
         }
     }
 

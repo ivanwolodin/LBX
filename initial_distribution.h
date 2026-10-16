@@ -5,8 +5,8 @@
 void initial_distribution() {
     for (int i = 0; i <= Nx - 1; i++) {
         for (int j = 0; j <= Ny - 1; j++) {
-            u[i][j][0] = 0.0;
-            u[i][j][1] = 0.0;
+            u[0][i][j] = 0.0;
+            u[1][i][j] = 0.0;
 
             rho[i][j] = 1.000;
             inversed_rho[i][j] = 1.0 / rho[i][j];
@@ -14,13 +14,13 @@ void initial_distribution() {
     }
 
     for (int i = 1; i <= Nx - 2; i++) {
-        u[i][Ny - 1][0] = u_wall;
+        u[0][i][Ny - 1] = u_wall;
     }
 
     for (int i = 0; i <= Nx - 1; i++) {
         for (int j = 0; j <= Ny - 1; j++) {
-            for (int k = 0; k <= Nc; k++) {
-                f[i][j][k] = 0.0;
+            for (int k = 0; k < Nc; k++) {
+                f[k][i][j] = 0.0;
             }
         }
     }
