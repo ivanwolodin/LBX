@@ -2,8 +2,8 @@
 #define LATTICE_BOLTZMANN_METHOD_CONSTANTS_H
 
 // Размеры сетки известны на этапе компиляции -> статические массивы.
-constexpr int Nx = 500;
-constexpr int Ny = 500;
+constexpr int Nx = 1000;
+constexpr int Ny = 1000;
 constexpr int Nc = 9;
 
 // Раскладка SoA: сначала номер направления / компоненты, потом x, потом y.
@@ -30,8 +30,8 @@ constexpr double c[9][2] = {
         {1,  1}, {-1, 1}, {-1, -1}, {1,  -1}
 };
 
-constexpr int steps_number = 100000;
-int output_frequency = steps_number / 10;
+constexpr int steps_number = 2000000;
+int output_frequency = steps_number / 200;
 
 constexpr double tau = 0.603;
 constexpr double u_wall = 0.1;

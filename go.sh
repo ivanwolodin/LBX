@@ -1,4 +1,3 @@
-
 #!/bin/bash
 
 set -e
@@ -17,7 +16,6 @@ mkdir -p "$RUN_DIR/res"
 date "+%Y-%m-%d %H:%M:%S %Z" > "$RUN_DIR/start_time.txt"
 
 echo "Compiling with OpenMP..."
-
 clang++ -std=c++17 -O3 -DNDEBUG \
     -Xpreprocessor -fopenmp \
     -I"$(brew --prefix libomp)/include" \
@@ -25,6 +23,7 @@ clang++ -std=c++17 -O3 -DNDEBUG \
     -lomp \
     ./*.cpp -o "$RUN_DIR/lbm"
 
+# echo "Compiling Sequential..."
 # clang++ -std=c++17 -O3 -DNDEBUG ./*.cpp -o "$RUN_DIR/lbm"
 
 echo "Compilation successful."
