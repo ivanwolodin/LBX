@@ -146,4 +146,6 @@ public:
     }
 };
 
+constexpr const char* LBMProfiler::names[LBMProfiler::STAGE_COUNT];
+
 #endif

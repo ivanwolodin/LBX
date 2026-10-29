@@ -15,8 +15,16 @@ mkdir -p "$RUN_DIR/res"
 
 date "+%Y-%m-%d %H:%M:%S %Z" > "$RUN_DIR/start_time.txt"
 
-echo "Compiling with OpenMP..."
-clang++ -std=c++17 -O3 -DNDEBUG \
+# echo "Compiling with OpenMP..."
+# clang++ -std=c++17 -O3 -DNDEBUG \
+#     -Xpreprocessor -fopenmp \
+#     -I"$(brew --prefix libomp)/include" \
+#     -L"$(brew --prefix libomp)/lib" \
+#     -lomp \
+#     ./*.cpp -o "$RUN_DIR/lbm"
+
+echo "Compiling with OpenMP and aggressive -ffast-math..."
+clang++ -std=c++17 -O3 -ffast-math -DNDEBUG \
     -Xpreprocessor -fopenmp \
     -I"$(brew --prefix libomp)/include" \
     -L"$(brew --prefix libomp)/lib" \

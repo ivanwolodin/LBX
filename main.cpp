@@ -11,9 +11,9 @@ LBMProfiler profiler;
 
 int main() {
     cout << "Lattice Boltzmann Equation: D2Q9 Model Simulation" << endl;
-    cout << "Flow in a channel" << endl << endl << endl;
 
     initial_distribution();
+    dump_initial_params();
     profiler.reserve(steps_number);
     for (int step_time = 1; step_time < steps_number + 1; ++step_time) {
         take_step(profiler);
@@ -24,4 +24,5 @@ int main() {
     profiler.save(".");
 
     cout << "Simulation stopped" << endl;
+    cout << "And you are nice" << endl;
 }

@@ -4,10 +4,6 @@
 #include <array>
 #include <cstring>
 
-// OpenMP: все функции шага содержат "осиротевшие" директивы omp for / omp single.
-// Они выполняются параллельно, если вызваны из omp parallel (см. take_step),
-// и обычным образом, если вызваны вне параллельной области.
-// Без флага -fopenmp директивы игнорируются, и код остаётся последовательным.
 
 // Потоковый шаг (на месте). В раскладке f[k][x][y] каждое направление - отдельный
 // массив, а y лежит подряд, поэтому сдвиги превращаются в memcpy / memmove.
@@ -17,11 +13,41 @@ void streaming_step() {
     constexpr std::size_t row   = Ny * sizeof(double);        // строка целиком
     constexpr std::size_t row_1 = (Ny - 1) * sizeof(double);  // строка без одного узла
 
+    // std::memmove - функция сдвига
+    // std::memmove(куда, откуда, насколько байт)
+    // нужно использовать, если данные перекрываются. 
+    // 
+    // std::memcpy - 
+    // ...
+
+
+    //#pragma omp for без parallel. 
+    // Параллельный вызов открыт снаружи, в take_step(). 
+    // Все потоки уже созданы и входят в streaming_step() одновременно, 
+    // а omp for просто делит между ними итерации цикла. 
+    // Такой подход (один parallel на весь шаг) экономит накладные расходы: 
+    // потоки не создаются и не уничтожаются на каждой стадии.
+
     // schedule(static, 1): при 4 потоках каждому достаётся одно осевое и одно диагональное направление
+    // В schedule(static, 1) порция равна 1: 
+    // поток берёт одну итерацию, потом следующая достается другому потоку и так по кругу
     #pragma omp for schedule(static, 1)
     for (int k = 1; k <= 8; k++) {
         switch (k) {
+            /*
+             * ПРИМЕР для направления 1. 
+             * АНАЛОГИЯ в одномерном массиве
+             * до:     [a0 a1 a2 a3]
+             * memmove(&f[1], &f[0], 3 элемента)
+             * после:  [a0 a0 a1 a2]     // a3 пропало (ушло за границу), a0 в узле 0 — «протухшее» значение
+             */
             case 1:  // (1,0): весь блок сдвигается на одну строку по x
+                // строки 0..Nx-2  →  строки 1..Nx-1
+                // ВАЖНО!
+                // все элементы строки по \(y\) и все следующие строки расположены подряд в памяти. 
+                // memmove копирует весь этот участок за один вызов. 
+                // поэтому нет цикла по игрек
+                // f[1][x][y] <-- f[1][x-1][y]
                 std::memmove(&f[1][1][0], &f[1][0][0], (Nx - 1) * row);
                 break;
             case 2:  // (0,1): сдвиг внутри каждой строки (области перекрываются -> memmove)
@@ -29,6 +55,8 @@ void streaming_step() {
                     std::memmove(&f[2][x][1], &f[2][x][0], row_1);
                 break;
             case 3:  // (-1,0)
+                // так как данные лежат условно "по строкам", то направления 1 и 3 сдвигать легче всего. 
+                // Строки целиком уезжают на соседнее место
                 std::memmove(&f[3][0][0], &f[3][1][0], (Nx - 1) * row);
                 break;
             case 4:  // (0,-1)
@@ -52,7 +80,8 @@ void streaming_step() {
                     std::memcpy(&f[8][x][0], &f[8][x - 1][1], row_1);
                 break;
         }
-    }   // неявный барьер: стриминг закончен у всех потоков
+    }   // неявный барьер: стриминг закончен у всех потоков. Неяв. барьер создается самой #pragma omp for
+    
 }
 
 // Плотность на движущейся крышке (krueger et al p. 180).
@@ -68,39 +97,63 @@ static inline double lid_density(int i) {
 // Граничные условия - O(Nx + Ny) работы: параллелить нет смысла (накладные расходы
 // больше выигрыша), поэтому выполняет один поток; остальные ждут на барьере.
 void boundary_conditions() {
+
+    // #pragma omp single в OpenMP означает: 
+    // следующий блок кода выполняет только один поток из всей команды потоков.
     #pragma omp single
     {
-        // no-slip at the bottom
+        //periodic
         for (int i = 0; i <= Nx - 1; i++) {
-            f[2][i][0] = f[4][i][0];
-            f[5][i][0] = f[7][i][0];
-            f[6][i][0] = f[8][i][0];
+            f[2][i][0] = f[2][i][Ny - 1];
+            f[5][i][0] = f[5][i][Ny - 1];
+            f[6][i][0] = f[6][i][Ny - 1];
+
+            f[4][i][Ny - 1] = f[4][i][0];
+            f[7][i][Ny - 1] = f[7][i][0];
+            f[8][i][Ny - 1] = f[8][i][0];
         }
 
-        // no-slip walls (x = 0 и x = Nx-1 - строки, лежащие подряд в памяти)
         for (int j = 0; j <= Ny - 1; j++) {
-            f[8][0][j] = f[6][0][j];
-            f[1][0][j] = f[3][0][j];
-            f[5][0][j] = f[7][0][j];
-
-            f[3][Nx - 1][j] = f[1][Nx - 1][j];
-            f[7][Nx - 1][j] = f[5][Nx - 1][j];
-            f[6][Nx - 1][j] = f[8][Nx - 1][j];
+            f[8][0][j] = f[8][Nx - 1][j];
+            f[1][0][j] = f[1][Nx - 1][j];
+            f[5][0][j] = f[5][Nx - 1][j];
+            
+            f[6][Nx - 1][j] = f[6][0][j];
+            f[3][Nx - 1][j] = f[3][0][j];
+            f[7][Nx - 1][j] = f[7][0][j];
         }
+        
+        // // no-slip at the bottom
+        // for (int i = 0; i <= Nx - 1; i++) {
+        //     f[2][i][0] = f[4][i][0];
+        //     f[5][i][0] = f[7][i][0];
+        //     f[6][i][0] = f[8][i][0];
+        // }
 
-        // upper lid driven, krueger et al p. 180
-        const int j = Ny - 1;
-        for (int i = 1; i <= Nx - 2; i++) {
-            const double r = lid_density(i);
-            rho[i][j] = r;
+        // // no-slip walls (x = 0 и x = Nx-1 - строки, лежащие подряд в памяти)
+        // for (int j = 0; j <= Ny - 1; j++) {
+        //     f[8][0][j] = f[6][0][j];
+        //     f[1][0][j] = f[3][0][j];
+        //     f[5][0][j] = f[7][0][j];
 
-            const double shift = (1.0 * r * u_wall) / (6.0 * sound_speed_squared);
-            const double tang  = 0.5 * (f[1][i][j] - f[3][i][j]);
+        //     f[3][Nx - 1][j] = f[1][Nx - 1][j];
+        //     f[7][Nx - 1][j] = f[5][Nx - 1][j];
+        //     f[6][Nx - 1][j] = f[8][Nx - 1][j];
+        // }
 
-            f[4][i][j] = f[2][i][j];                 // normal velocity is zero
-            f[7][i][j] = f[5][i][j] - shift + tang;
-            f[8][i][j] = f[6][i][j] + shift - tang;
-        }
+        // // upper lid driven, krueger et al p. 180
+        // const int j = Ny - 1;
+        // for (int i = 1; i <= Nx - 2; i++) {
+        //     const double r = lid_density(i);
+        //     rho[i][j] = r;
+
+        //     const double shift = (1.0 * r * u_wall) / (6.0 * sound_speed_squared);
+        //     const double tang  = 0.5 * (f[1][i][j] - f[3][i][j]);
+
+        //     f[4][i][j] = f[2][i][j];                 // normal velocity is zero
+        //     f[7][i][j] = f[5][i][j] - shift + tang;
+        //     f[8][i][j] = f[6][i][j] + shift - tang;
+        // }
     }   // неявный барьер
 }
 
@@ -216,18 +269,18 @@ void compute_macroscopic_values() {
         }
 
         // Поправка плотности на движущейся верхней стенке (перезаписывает узел (i, Ny-1))
-        if (i >= 1 && i <= Nx - 2) {
-            const int jt = Ny - 1;
-            const double ux = f[1][i][jt] - f[3][i][jt] + f[5][i][jt] - f[6][i][jt] - f[7][i][jt] + f[8][i][jt];
-            const double uy = f[2][i][jt] - f[4][i][jt] + f[5][i][jt] + f[6][i][jt] - f[7][i][jt] - f[8][i][jt];
+        // if (i >= 1 && i <= Nx - 2) {
+        //     const int jt = Ny - 1;
+        //     const double ux = f[1][i][jt] - f[3][i][jt] + f[5][i][jt] - f[6][i][jt] - f[7][i][jt] + f[8][i][jt];
+        //     const double uy = f[2][i][jt] - f[4][i][jt] + f[5][i][jt] + f[6][i][jt] - f[7][i][jt] - f[8][i][jt];
 
-            const double r = lid_density(i);
-            const double inv_r = 1.0 / r;
+        //     const double r = lid_density(i);
+        //     const double inv_r = 1.0 / r;
 
-            rho[i][jt]  = r;
-            u[0][i][jt] = ux * inv_r;
-            u[1][i][jt] = uy * inv_r;
-        }
+        //     rho[i][jt]  = r;
+        //     u[0][i][jt] = ux * inv_r;
+        //     u[1][i][jt] = uy * inv_r;
+        // }
     }   // неявный барьер
 }
 
@@ -296,12 +349,12 @@ void take_step(LBMProfiler &profiler) {
             t = profiler.start();
         }
 
-        streamline_calculations();
-        #pragma omp master
-        {
-            times[LBMProfiler::STREAMLINE] = profiler.elapsed_ms(t);
-            profiler.add(LBMProfiler::STREAMLINE, times[LBMProfiler::STREAMLINE]);
-        }
+        // streamline_calculations();
+        // #pragma omp master
+        // {
+        //     times[LBMProfiler::STREAMLINE] = profiler.elapsed_ms(t);
+        //     profiler.add(LBMProfiler::STREAMLINE, times[LBMProfiler::STREAMLINE]);
+        // }
     }
 
     profiler.finish_iteration(times);
