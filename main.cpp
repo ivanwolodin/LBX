@@ -1,28 +1,28 @@
 #include <iostream>
-#include "profiler.h"
-using std::cout;
-using std::endl;
 
 #include "constants.h"
-#include "output.h"
-#include "lbm.h"
+#include "evolution.h"
 #include "initial_distribution.h"
-LBMProfiler profiler;
+#include "io.h"
+
 
 int main() {
-    cout << "Lattice Boltzmann Equation: D2Q9 Model Simulation" << endl;
-
-    initial_distribution();
-    dump_initial_params();
-    profiler.reserve(steps_number);
-    for (int step_time = 1; step_time < steps_number + 1; ++step_time) {
-        take_step(profiler);
-
-        output_fields(step_time);
-        // cout << step_time << endl;
+    greetings();
+    
+    // setup_initial();
+    
+    setup_simulation(0);
+    dump_simulation_params();
+    output_field(0, "tau");
+    for (int step_time = 0; step_time < steps_number + 1; step_time++) {
+        std::cout << "Time step " << step_time << std::endl;
+        take_step(step_time);
+        save_results(step_time);
+        check_health();
     }
-    profiler.save(".");
-
-    cout << "Simulation stopped" << endl;
-    cout << "And you are nice" << endl;
+    
+    bye();
+    
+    return 0;
 }
+
