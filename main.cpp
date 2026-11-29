@@ -1,28 +1,25 @@
 #include <iostream>
 
 #include "constants.h"
-#include "evolution.h"
+#include "output.h"
+#include "lbm.h"
 #include "initial_distribution.h"
-#include "io.h"
+
+using std::cout;
+using std::endl;
 
 
 int main() {
-    greetings();
-    
-    // setup_initial();
-    
-    setup_simulation(0);
-    dump_simulation_params();
-    output_field(0, "tau");
-    for (int step_time = 0; step_time < steps_number + 1; step_time++) {
-        std::cout << "Time step " << step_time << std::endl;
-        take_step(step_time);
-        save_results(step_time);
-        check_health();
-    }
-    
-    bye();
-    
-    return 0;
-}
+    cout << "Lattice Boltzmann Equation: D2Q9 Model Simulation" << endl;
+    cout << "Flow in a channel" << endl << endl << endl;
 
+    initial_distribution();
+    for (int step_time = 1; step_time < steps_number + 1; ++step_time) {
+        take_step();
+
+        output_fields(step_time);
+        cout << step_time << endl;
+    }
+
+    cout << "Simulation stopped" << endl;
+}
