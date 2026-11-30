@@ -1,6 +1,6 @@
-# LBM_Flow
+# LBX
 
-A lightweight C++ implementation of the Lattice Boltzmann Method (LBM).
+LBX -- Lattice Boltzmann eXtensible Framework -- a lightweight C++ implementation of the Lattice Boltzmann Method (LBM). 
 
 ## Features
 
