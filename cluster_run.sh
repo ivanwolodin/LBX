@@ -5,14 +5,16 @@ set -euo pipefail
 if [[ $# -eq 0 ]]; then
     echo "Usage: $0 <destination>"
     exit 1
-fi
+    fiv
 
 timestamp() {
     date +%d-%m-%Y_%H-%M-%S
 }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-DESTINATION="$1"
+
+mkdir -p "$1"
+DESTINATION="$(cd "$1" && pwd)"
 RUN_DIR="${DESTINATION}/$(timestamp)"
 
 mkdir -p "$RUN_DIR/res"
