@@ -17,7 +17,7 @@ int main() {
     output_field(1, "k");
     output_field(1, "eps");
     for (int step_time = 1; step_time < steps_number; ++step_time) {
-        cout << step_time << endl;
+        // cout << step_time << endl;
         take_step();
 
         output_fields(step_time);

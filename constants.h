@@ -229,3 +229,8 @@ double sum_bottom = 0.0;
 double dTdx_bottom = 0.0;
 double sum_upper = 0.0;
 double dTdx_upper = 0.0;
+
+double Nu_averaged_left;
+
+
+const double infinite_permeability = permeability_y * 10000000;

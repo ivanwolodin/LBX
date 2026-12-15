@@ -15,34 +15,34 @@ void compute_temperature() {
 }
 
 void boundary_temperature(){
-    // // adiabatic top and bottom
-    // for (int i = 1; i < Nx - 1; i++) {
-    //     for (int k = 0; k < N_theta; k++) {
-    //         theta[i][0][k] = theta[i][1][k];
-    //         theta[i][Ny - 1][k] = theta[i][Ny - 2][k];
-    //     }
-    // }
-
-    // // left temperature_wall_left = 1.0
-    // for (int j = 1; j < Ny - 1; j++) {
-    //     theta[0][j][1] = temperature_wall_left * (w_theta[1] + w_theta[3]) - theta[0][j][3];
-    // }
-
-    // // right temperature_wall_left = 0.0
-    // for (int j = 1; j < Ny - 1; j++) {
-    //     theta[Nx - 1][j][3] = temperature_wall_right * (w_theta[3] + w_theta[1]) - theta[Nx - 1][j][1];
-    // }
-
-    // vertical gradient
-    for (int i = 0; i <= Nx - 1; i++) {
-        theta[i][0][2] = temperature_wall_bottom * (w_theta[2] + w_theta[4]) - theta[i][0][4];
-        theta[i][Ny - 1][4] = temperature_wall_top * (w_theta[4] + w_theta[2]) - theta[i][Ny - 1][2];
+    // adiabatic top and bottom
+    for (int i = 1; i < Nx - 1; i++) {
+        for (int k = 0; k < N_theta; k++) {
+            theta[i][0][k] = theta[i][1][k];
+            theta[i][Ny - 1][k] = theta[i][Ny - 2][k];
+        }
     }
-    // periodic left and right
-    for (int j = 0; j <= Ny - 1; j++) {
-        theta[0][j][3] = theta[Nx - 1][j][3];
-        theta[Nx - 1][j][1] = theta[0][j][1];
+
+    // left temperature_wall_left = 1.0
+    for (int j = 1; j < Ny - 1; j++) {
+        theta[0][j][1] = temperature_wall_left * (w_theta[1] + w_theta[3]) - theta[0][j][3];
     }
+
+    // right temperature_wall_left = 0.0
+    for (int j = 1; j < Ny - 1; j++) {
+        theta[Nx - 1][j][3] = temperature_wall_right * (w_theta[3] + w_theta[1]) - theta[Nx - 1][j][1];
+    }
+
+    // // vertical gradient
+    // for (int i = 0; i <= Nx - 1; i++) {
+    //     theta[i][0][2] = temperature_wall_bottom * (w_theta[2] + w_theta[4]) - theta[i][0][4];
+    //     theta[i][Ny - 1][4] = temperature_wall_top * (w_theta[4] + w_theta[2]) - theta[i][Ny - 1][2];
+    // }
+    // // periodic left and right
+    // for (int j = 0; j <= Ny - 1; j++) {
+    //     theta[0][j][1]    = theta[Nx-1][j][1];
+    //     theta[Nx-1][j][3] = theta[0][j][3];
+    // }
     
     
     // for (int i = 0; i <= Nx - 1; i++) {

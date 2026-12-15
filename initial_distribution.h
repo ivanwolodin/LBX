@@ -25,12 +25,12 @@ void initial_distribution()
         }
     }
 
-    for (int i = 0; i <= Nx - 1; i++){
-        for (int j = 0; j <= Ny - 1; j++){
-            eps[i][j] = porosity;
-            // k[i][j] = permeability;
-        }
-    }
+    // for (int i = 0; i <= Nx - 1; i++){
+    //     for (int j = 0; j <= Ny - 1; j++){
+    //         eps[i][j] = porosity;
+    //         // k[i][j] = permeability;
+    //     }
+    // }
 
     for (int i = 0; i <= Nx - 1; i++)
     {

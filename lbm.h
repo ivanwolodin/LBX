@@ -19,27 +19,31 @@ void compute_total_force(){
             if (eps[i][j] == 1.0){
                 F_eps = 0;
                 module_velocity = 0.0; // not important if F_eps = 0
+                total_force[i][j][0] = -((eps[i][j] * viscosity) / infinite_permeability) * u[i][j][0] -
+                                       ((eps[i][j] * F_eps) / sqrt(infinite_permeability)) * module_velocity * u[i][j][0] +
+                                       eps[i][j] * body_force[i][j][0];
+    
+                total_force[i][j][1] = -((eps[i][j] * viscosity) / infinite_permeability) * u[i][j][1] -
+                ((eps[i][j] * F_eps) / sqrt(infinite_permeability)) * module_velocity * u[i][j][1] +
+                eps[i][j] * body_force[i][j][1];
             }
             else {
                 F_eps = 1*(1.75) / (sqrt(150.0 * eps[i][j] * eps[i][j] * eps[i][j]));
                 module_velocity = sqrt((u[i][j][0] * u[i][j][0]) + (u[i][j][1] * u[i][j][1]));
+                total_force[i][j][0] = -((eps[i][j] * viscosity) / permeability_x) * u[i][j][0] -
+                                       ((eps[i][j] * F_eps) / sqrt(permeability_x)) * module_velocity * u[i][j][0] +
+                                       eps[i][j] * body_force[i][j][0];
+    
+                total_force[i][j][1] = -((eps[i][j] * viscosity) / permeability_y) * u[i][j][1] -
+                ((eps[i][j] * F_eps) / sqrt(permeability_y)) * module_velocity * u[i][j][1] +
+                eps[i][j] * body_force[i][j][1];
             }
-
-            total_force[i][j][0] = -((eps[i][j] * viscosity) / permeability_x) * u[i][j][0] -
-                                   ((eps[i][j] * F_eps) / sqrt(permeability_x)) * module_velocity * u[i][j][0] +
-                                   eps[i][j] * body_force[i][j][0];
-
-            total_force[i][j][1] = -((eps[i][j] * viscosity) / permeability_y) * u[i][j][1] -
-            ((eps[i][j] * F_eps) / sqrt(permeability_y)) * module_velocity * u[i][j][1] +
-            eps[i][j] * body_force[i][j][1];
-
         }
     }
 }
 
 
 // void compute_density() {
-//     #pragma omp parallel for  
 //     for (int i = 0; i <= Nx - 1; i++) {
 //         for (int j = 0; j <= Ny - 1; j++) {
 //             temporary_var_for_rho = 0.0;
@@ -71,39 +75,6 @@ void pressure_grad(){
             f[i][j][7] -= pressure;
         }
     }
-}
-
-void integral_params() {
-    total_velocity = 0.0;
-    total_density = 0.0;
-    total_temperature = 0.0;
-    #pragma omp parallel for collapse(2)
-    for (int i = 0; i <= Nx - 1; i++) {
-        for (int j = 0; j <= Ny - 1; j++) {
-            total_velocity += sqrt(u[i][j][0] * u[i][j][0] + u[i][j][1] * u[i][j][1]);
-            total_density += rho[i][j];
-            total_pressure += pressure[i][j];
-            total_temperature += temperature[i][j];
-        }
-    }
-    total_temperature /= (Nx * Ny);
-    total_density /= (Nx * Ny);
-    total_velocity /= (Nx * Ny);
-    total_pressure /= (Nx * Ny);
-
-}
-
-void output_integral_params() {
-    cout<<"total_velocity = "<< total_velocity  <<endl;
-    cout<<"total_temperature = "<< total_temperature  <<endl;
-    cout<<"total_pressure = "<< total_pressure  <<endl;
-    cout<<"total_density = "<< total_density  <<endl;
-    cout<<"Nu_averaged_bottom = "<< Nu_averaged_bottom <<endl;
-    cout<<"Nu_averaged_upper = "<< Nu_averaged_upper <<endl;
-    cout<<"eps_x = "<< eps_x_current <<endl;
-    cout<<"eps_y = "<< eps_y_current <<endl;
-    cout<<"eps_T = "<< eps_T_current <<endl;
-    
 }
 
 
@@ -148,7 +119,6 @@ bool is_converged() {
 }
 
 void save_previous_velocity(){
-    #pragma omp parallel for collapse(2)
     for (int i = 0; i <= Nx - 1; i++) {
         for (int j = 0; j <= Ny - 1; j++) {
             u_previous[i][j][0] = u[i][j][0];
@@ -158,7 +128,6 @@ void save_previous_velocity(){
 }
 
 void save_previous_temperature(){
-    #pragma omp parallel for collapse(2)
     for (int i = 0; i <= Nx - 1; i++) {
         for (int j = 0; j <= Ny - 1; j++) {
             temperature_previous[i][j] = temperature[i][j];
@@ -174,8 +143,6 @@ void save_previous_fields(){
 
 
 void compute_body_force(){
-    #pragma omp parallel for collapse(2)
-    
     for (int i = 0; i <= Nx - 1; i++) {
         for (int j = 0; j <= Ny - 1; j++) {
             double temp_term = g_beta_t * (temperature[i][j] - temperature_ref);
@@ -187,7 +154,6 @@ void compute_body_force(){
 
 
 void compute_pressure(){
-    #pragma omp parallel for 
     for (int i = 0; i <= Nx - 1; i++) {
         for (int j = 0; j <= Ny - 1; j++) {
             temp_var = 0.0;
@@ -199,54 +165,18 @@ void compute_pressure(){
     }
 }
 
-void compute_nusselt() {
-    
-    sum_bottom = 0.0;
-    dTdx_bottom = 0.0;
-    sum_upper = 0.0;
-    dTdx_upper = 0.0;
-    // for (int j = 0; j < Ny; ++j) {
-    //     dTdx = (temperature[0][j] - temperature[1][j]); 
-    //     sum += dTdx;
-    // }
-
-    for (int i = 0; i < Nx; ++i) {
-        dTdx_bottom = (temperature[i][0] - temperature[i][1]); 
-        // dTdx = (- 3 * temperature[i][0] + 4 * temperature[i][1] - temperature[i][2]) / 2.0;
-        sum_bottom += dTdx_bottom;
-
-        dTdx_upper = (temperature[i][Ny - 2] - temperature[i][Ny - 1]); 
-        sum_upper += dTdx_upper;
-    }
-    Nu_averaged_bottom = sum_bottom;
-    Nu_averaged_upper = sum_upper;
-    // Nu_averaged = sum / aspect_ratio;
-}
-
-
 void take_step() {
     compute_temperature();
-
-    compute_pressure();
-
+    compute_body_force(); 
     compute_temp_velocity();
     compute_real_velocity();
-
-    compute_body_force(); 
     compute_total_force();
-
     compute_source_term();
-
+    compute_pressure();
     evolution_momentum_df();
-    
     evolution_temperature_df();
-    
-    integral_params();
-    compute_nusselt();
-    output_integral_params();
     if (check_if_nan()) {
         exit(132);
     }
-
 }
 

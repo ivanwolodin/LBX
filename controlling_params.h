@@ -3,8 +3,8 @@
 #include "constants.h"
 
 
-int Ny = 250;
-int Nx = 250;
+int Ny = 200;
+int Nx = 200;
 
 int Nc = 9;
 int N_theta = 5;
@@ -22,7 +22,7 @@ const double sound_speed_squared_theta = 0.2;
 // ===================== DIMENSIONLESS CONSTANTS =============================
 // ===========================================================================
 
-double Prandtl_number = 7.01;
+double Prandtl_number = 0.71;//7.01;
 // double Darcy_number = pow(10, -2);
 // double Darcy_number_bottom = pow(10, -4);
 
@@ -41,10 +41,10 @@ double tau_theta1 = ((viscosity / Prandtl_number) * (1.0 / (sigma_t * sound_spee
 double alpha = viscosity / Prandtl_number; // thermal diffusivity
 
 // temperature boundary conditions
-double temperature_wall_left = 0.0; // 1.0 / 2.0;
+double temperature_wall_left = 1.0; // 1.0 / 2.0;
 double temperature_wall_right = 0.0;
 
-double temperature_ref = 0.0;
+double temperature_ref = temperature_wall_left / 2;
 double temperature_initial = 0.0;
 
 
@@ -52,9 +52,9 @@ double temperature_initial = 0.0;
 
 double temperature_wall_top = 0.0;
 double temperature_wall_bottom = 1.0;
-
+double grad_T = temperature_wall_left - temperature_wall_right;
 // double temperature_wall_bottom = (alpha * viscosity * Rayleigh_number) / (g_beta_t * Nx * permeability_y);
-double grad_T = temperature_wall_bottom - temperature_wall_top;
+// double grad_T = temperature_wall_bottom - temperature_wall_top;
 // double g_beta_t = (alpha * viscosity * Rayleigh_number) / (grad_T * Nx * Nx * Nx);
 
 // ================================================================
@@ -67,9 +67,14 @@ double zeta = 1;
 double permeability_y = 1;
 double permeability_x = permeability_y / zeta;
 
+
+
 double Rayleigh_number_ann = 50;//(g_beta_t * grad_T * permeability_y * Ny) / (alpha * viscosity);
-double g_beta_t = (Rayleigh_number_ann * (alpha * viscosity)) / (grad_T * permeability_y * Ny);
-double Rayleigh_number = Rayleigh_number_ann * (Ny*Ny / permeability_y);
+double Rayleigh_number = 100000;
+double length = Nx - 1;
+double g_beta_t = (alpha * viscosity * Rayleigh_number) / (grad_T * length * length * length);
+// double g_beta_t = (Rayleigh_number_ann * (alpha * viscosity)) / (grad_T * permeability_y * Ny);
+// double Rayleigh_number = Rayleigh_number_ann * (Ny*Ny / permeability_y);
 // double permeability_y = (alpha * viscosity * Rayleigh_number) / (grad_T * Nx);
 // double permeability_x = permeability_y / zeta;
 double Darcy_number = permeability_x / (Ny * Ny);

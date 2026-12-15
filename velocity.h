@@ -4,35 +4,30 @@
 
 
 void streaming() {
-    #pragma omp parallel for collapse(2)
     for (int x = Nx - 1; x >= 1; x--) {
         for (int y = Ny - 1; y >= 0; y--) {
             f[x][y][1] = f[x - 1][y][1];
         }
     }
-
-    #pragma omp parallel for collapse(2)
+    
     for (int x = Nx - 1; x >= 0; x--) {
         for (int y = Ny - 1; y >= 1; y--) {
             f[x][y][2] = f[x][y - 1][2];
         }
     }
 
-    #pragma omp parallel for collapse(2)
     for (int x = 0; x <= Nx - 2; x++) {
         for (int y = 0; y <= Ny - 1; y++) {
             f[x][y][3] = f[x + 1][y][3];
         }
     }
 
-    #pragma omp parallel for collapse(2)
     for (int x = 0; x <= Nx - 1; x++) {
         for (int y = 0; y <= Ny - 2; y++) {
             f[x][y][4] = f[x][y + 1][4];
         }
     }
 
-    #pragma omp parallel for collapse(2)
     for (int x = Nx - 1; x >= 1; x--) {
 
         for (int y = Ny - 1; y >= 1; y--) {
@@ -40,21 +35,18 @@ void streaming() {
         }
     }
 
-    #pragma omp parallel for collapse(2)
     for (int x = 0; x <= Nx - 2; x++) {
         for (int y = Ny - 1; y >= 1; y--) {
             f[x][y][6] = f[x + 1][y - 1][6];
         }
     }
 
-    #pragma omp parallel for collapse(2)
     for (int x = 0; x <= Nx - 2; x++) {
         for (int y = 0; y <= Ny - 2; y++) {
             f[x][y][7] = f[x + 1][y + 1][7];
         }
     }
 
-    #pragma omp parallel for collapse(2)
     for (int x = Nx - 1; x >= 1; x--) {
         for (int y = 0; y <= Ny - 2; y++) {
             f[x][y][8] = f[x - 1][y + 1][8];
@@ -63,33 +55,33 @@ void streaming() {
 }
 
 void boundary() {
-    // // right no-slip
-    // for (int j = 1; j < Ny - 1; j++) {
-    //     f[Nx - 1][j][6] = f[Nx - 1][j][8];
-    //     f[Nx - 1][j][3] = f[Nx - 1][j][1];
-    //     f[Nx - 1][j][7] = f[Nx - 1][j][5];
-    // }
-
-    // // left no-slip
-    // for (int j = 1; j < Ny - 1; j++) {
-    //     f[0][j][8] = f[0][j][6];
-    //     f[0][j][1] = f[0][j][3];
-    //     f[0][j][5] = f[0][j][7];
-    // }
-
-    // right periodic
-    for (int j = 0; j <= Ny - 1; j++) {
-        f[Nx - 1][j][6] = f[0][j][6];
-        f[Nx - 1][j][3] = f[0][j][3];
-        f[Nx - 1][j][7] = f[0][j][7];
+    // right no-slip
+    for (int j = 1; j < Ny - 1; j++) {
+        f[Nx - 1][j][6] = f[Nx - 1][j][8];
+        f[Nx - 1][j][3] = f[Nx - 1][j][1];
+        f[Nx - 1][j][7] = f[Nx - 1][j][5];
     }
 
-    // left periodic
-    for (int j = 0; j <= Ny - 1; j++) {
-        f[0][j][8] = f[Nx - 1][j][8];
-        f[0][j][1] = f[Nx - 1][j][1];
-        f[0][j][5] = f[Nx - 1][j][5];
+    // left no-slip
+    for (int j = 1; j < Ny - 1; j++) {
+        f[0][j][8] = f[0][j][6];
+        f[0][j][1] = f[0][j][3];
+        f[0][j][5] = f[0][j][7];
     }
+
+    // // right periodic
+    // for (int j = 0; j <= Ny - 1; j++) {
+    //     f[Nx - 1][j][6] = f[0][j][6];
+    //     f[Nx - 1][j][3] = f[0][j][3];
+    //     f[Nx - 1][j][7] = f[0][j][7];
+    // }
+
+    // // left periodic
+    // for (int j = 0; j <= Ny - 1; j++) {
+    //     f[0][j][8] = f[Nx - 1][j][8];
+    //     f[0][j][1] = f[Nx - 1][j][1];
+    //     f[0][j][5] = f[Nx - 1][j][5];
+    // }
 
     // // free slip upper
     // for (int i = 0; i <= Nx - 1; i++) {
@@ -122,7 +114,6 @@ void boundary() {
 
 
 void compute_feq() {
-    #pragma omp parallel for  
     for (int i = 0; i <= Nx - 1; i++) {
         for (int j = 0; j <= Ny - 1; j++) {
             velocity_squared = u[i][j][0] * u[i][j][0] + u[i][j][1] * u[i][j][1];
@@ -149,7 +140,6 @@ void compute_feq() {
 
 
 void compute_source_term() {
-    #pragma omp parallel for collapse(2)
     for (int i = 0; i <= Nx - 1; i++) {
         for (int j = 0; j <= Ny - 1; j++) {
             source_term_0 = 0.0;
@@ -186,7 +176,6 @@ void compute_source_term() {
 
 
 void compute_temp_velocity() {
-    #pragma omp parallel for 
     for (int i = 0; i <= Nx - 1; i++) {
         for (int j = 0; j <= Ny - 1; j++) {
             temporary_var_for_u = 0.0;
@@ -394,8 +383,7 @@ void evolution_momentum_df(){
     boundary();
 }
 
-// void collision() {
-//     #pragma omp parallel for  
+// void collision() { 
 //     for (int i = 0; i <= Nx - 1; i++) {
 //         for (int j = 0; j <= Ny - 1; j++) {
 //             for (int k = 0; k < Nc; k++) {
