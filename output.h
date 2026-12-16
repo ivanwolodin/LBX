@@ -1,221 +1,144 @@
 #pragma once
 
-#include <iostream>
-#include <fstream>
-#include <cmath>
+// ===========================================================================
+// Вывод результатов в каталог res/
+// ===========================================================================
 
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
 #include <string>
+
+#include "diagnostics.h"
+#include "fields.h"
 #include "vtk.h"
 
-using std:: ofstream;
-using std:: string;
-using std:: endl;
-using std:: cout;
-using std::ios;
-using std::sqrt;
+using std::cerr;
+using std::cout;
+using std::endl;
+using std::ofstream;
+using std::string;
 using std::to_string;
 
-void output_to_same_file(int step_time, string which_field) {
-    ofstream filestr;
+// void prepare_output_directory() {
+//     std::filesystem::create_directories(output_dir);
+// }
 
-    string fileName = "res/" + which_field + ".txt";
-    filestr.open(fileName, ios::app);
-    if (which_field == "eps_x") {
-        filestr <<step_time <<" "<< eps_x_current << endl;
+// Открывает файл на запись. Если не получилось -- сообщает об этом
+// (запись в неоткрытый поток безопасна и ничего не делает).
+ofstream open_output(const string& file_name, std::ios::openmode mode = std::ios::out) {
+    ofstream file(file_name, mode);
+    if (!file) {
+        cerr << "Cannot open file: " << file_name << endl;
     }
-    if (which_field == "eps_y") {
-        filestr <<step_time <<" "<< eps_y_current << endl;
-    }
-
-    if (which_field == "eps_T_current") {
-        filestr <<step_time <<" "<< eps_T_current << endl;
-    }
-
-    if (which_field == "Nu_averaged_bottom") {
-        filestr <<step_time <<" "<< Nu_averaged_bottom << endl;
-    }
-    if (which_field == "Nu_averaged_upper") {
-        filestr <<step_time <<" "<< Nu_averaged_upper << endl;
-    }
-    if (which_field == "total_velocity") {
-        filestr <<step_time <<" "<< total_velocity << endl;
-    }
-    filestr.close();
-    if (filestr.is_open()) cout << "The file has not been closed!" << endl;
+    return file;
 }
 
-void output_field(int step_time, string which_field) {
-    ofstream filestr;
+// Дописывает строку "step value" в res/<name>.txt
+void append_to_file(const string& name, int step_time, double value) {
+    ofstream file = open_output(output_dir + name + ".txt", std::ios::app);
+    file << step_time << " " << value << '\n';
+}
 
-    string fileName = "res/" + which_field + "_" + to_string(step_time) + ".txt";
+// Пишет поле на сетке в формате "x y value"; блоки по x разделены пустой строкой (gnuplot)
+template <class ValueAt>
+void write_grid(const string& file_name, ValueAt value_at) {
+    ofstream file = open_output(file_name);
+    for (int x = 0; x < Nx; ++x) {
+        for (int y = 0; y < Ny; ++y) {
+            file << x << " " << y << " " << value_at(x, y) << '\n';
+        }
+        file << '\n';
+    }
+}
 
-    filestr.open(fileName);
+// Допустимые which_field: u, v, u_module, rho, pressure, temperature, eps, f
+void output_field(int step_time, const string& which_field) {
+    const string file_name = output_dir + which_field + "_" + to_string(step_time) + ".txt";
 
-    for (int x = 0; x <= Nx - 1; x++) {
-//        filestr << "i = " << x << endl;
-        for (int y = 0; y <= Ny - 1; y++) {
-
-            if (which_field == "v") {
-                filestr << x << " " << y << " " << u[x][y][1] << endl;
-            }
-
-            if (which_field == "u_module") {
-                filestr << x << " " << y << " " << sqrt(u[x][y][0] * u[x][y][0] + u[x][y][1] * u[x][y][1])  << endl;
-            }
-
-            if (which_field == "u") {
-                filestr << x << " " << y << " " << u[x][y][0] << endl;
-            }
-
-            if (which_field == "rho") {
-                filestr << x << " " << y << " " << rho[x][y] << endl;
-            }
-
-            if (which_field == "pressure") {
-                filestr << x << " " << y << " " << pressure[x][y] << endl;
-            }
-
-            if (which_field == "f") {
-                for (int k = 0; k < Nc; k++) {
-                    filestr << x << " " << y << " " << f[x][y][k] << endl;
+    if (which_field == "u") {
+        write_grid(file_name, [](int x, int y) { return u[x][y][0]; });
+    } else if (which_field == "v") {
+        write_grid(file_name, [](int x, int y) { return u[x][y][1]; });
+    } else if (which_field == "u_module") {
+        write_grid(file_name, [](int x, int y) {
+            return std::sqrt(u[x][y][0] * u[x][y][0] + u[x][y][1] * u[x][y][1]);
+        });
+    } else if (which_field == "rho") {
+        write_grid(file_name, [](int x, int y) { return rho[x][y]; });
+    } else if (which_field == "pressure") {
+        write_grid(file_name, [](int x, int y) { return pressure[x][y]; });
+    } else if (which_field == "temperature") {
+        write_grid(file_name, [](int x, int y) { return temperature[x][y]; });
+    } else if (which_field == "eps") {
+        write_grid(file_name, [](int x, int y) { return eps[x][y]; });
+    } else if (which_field == "f") {
+        // все 9 функций распределения: по строке на каждое k
+        ofstream file = open_output(file_name);
+        for (int x = 0; x < Nx; ++x) {
+            for (int y = 0; y < Ny; ++y) {
+                for (int k = 0; k < Nc; ++k) {
+                    file << x << " " << y << " " << f[x][y][k] << '\n';
                 }
             }
-
-            if (which_field == "psi") {
-                filestr << x << " " << y << " " << psi[x][y] << endl;
-            }
-
-            if (which_field == "temperature") {
-                filestr << x << " " << y << " " << temperature[x][y] << endl;
-            }
-
-            if (which_field == "eps") {
-                filestr << x << " " << y << " " << eps[x][y] << endl;
-            }
-
-            // if (which_field == "k") {
-            //     filestr << x << " " << y << " " << k[x][y] << endl;
-            // }
-
-            if (which_field == "feq") {
-                for (int k = 0; k < Nc; k++) {
-                    filestr << x << " " << y << " " << feq[x][y][k] << endl;
-                }
-            }
-
+            file << '\n';
         }
-        filestr << endl;
+    } else {
+        cerr << "output_field: unknown field \"" << which_field << "\"" << endl;
     }
-
-    filestr.close();
-    if (filestr.is_open()) cout << "The file has not been closed!" << endl;
 }
 
-void output_evolution() {
-    ofstream filestr;
-    string fileName = "res/evolution.txt";
-
-    filestr.open(fileName, ios::app);
-//    if (filestr == NULL) cout << "error! didn't open the file!" << endl;
-
-    for (int x = 0; x <= Nx - 1; x++) {
-        for (int y = 0; y <= Ny - 1; y++) {
-            filestr << sqrt(u[x][y][0] * u[x][y][0] + u[x][y][1] * u[x][y][1]) << endl;
-        }
-    }
-
-    filestr.close();
-    if (filestr.is_open()) cout << "The file has not been closed!" << endl;
-}
-
-void dump_all_fields(int step_time){
+void dump_all_fields(int step_time) {
     output_field(step_time, "u");
     output_field(step_time, "v");
     output_field(step_time, "rho");
     output_field(step_time, "temperature");
-    output_to_same_file(step_time, "Nu");
-}
-
-void compute_nusselt() {
-    
-    sum_bottom = 0.0;
-    dTdx_bottom = 0.0;
-    sum_upper = 0.0;
-    dTdx_upper = 0.0;
-    double dTdx_left = 0.0;
-    double sum_left = 0.0;
-    for (int j = 0; j < Ny; ++j) {
-        dTdx_left = (temperature[0][j] - temperature[1][j]); 
-        sum_left += dTdx_left;
-    }
-    Nu_averaged_left = sum_left / (aspect_ratio);
-    // for (int i = 0; i < Nx; ++i) {
-    //     dTdx_bottom = (temperature[i][0] - temperature[i][1]); 
-    //     // dTdx = (- 3 * temperature[i][0] + 4 * temperature[i][1] - temperature[i][2]) / 2.0;
-    //     sum_bottom += dTdx_bottom;
-
-    //     dTdx_upper = (temperature[i][Ny - 2] - temperature[i][Ny - 1]); 
-    //     sum_upper += dTdx_upper;
-    // }
-    // Nu_averaged_bottom = sum_bottom;
-    // Nu_averaged_upper = sum_upper;
-    // Nu_averaged = sum / aspect_ratio;
 }
 
 void output_integral_params(int step) {
-    cout<<"step = "<<step<<endl;
-    cout<<"total_velocity = "<< total_velocity  <<endl;
-    cout<<"total_temperature = "<< total_temperature  <<endl;
-    cout<<"total_pressure = "<< total_pressure  <<endl;
-    cout<<"total_density = "<< total_density  <<endl;
-    // cout<<"Nu_averaged_bottom = "<< Nu_averaged_bottom <<endl;
-    // cout<<"Nu_averaged_upper = "<< Nu_averaged_upper <<endl;
-    cout<<"Nu_averaged_left = "<< Nu_averaged_left <<endl;
-    cout<<"eps_x = "<< eps_x_current <<endl;
-    cout<<"eps_y = "<< eps_y_current <<endl;
-    cout<<"eps_T = "<< eps_T_current <<endl;
-    cout<<endl<<endl;
+    cout << "step = " << step << endl;
+    cout << "total_velocity = " << total_velocity << endl;
+    cout << "total_temperature = " << total_temperature << endl;
+    cout << "total_pressure = " << total_pressure << endl;
+    cout << "total_density = " << total_density << endl;
+    cout << "Nu_averaged_left = " << Nu_averaged_left << endl;
+    cout << "eps_x = " << eps_x_current << endl;
+    cout << "eps_y = " << eps_y_current << endl;
+    cout << "eps_T = " << eps_T_current << endl;
+    cout << endl << endl;
 }
 
-void integral_params() {
-    total_velocity = 0.0;
-    total_density = 0.0;
-    total_temperature = 0.0;
-    for (int i = 0; i <= Nx - 1; i++) {
-        for (int j = 0; j <= Ny - 1; j++) {
-            total_velocity += sqrt(u[i][j][0] * u[i][j][0] + u[i][j][1] * u[i][j][1]);
-            total_density += rho[i][j];
-            total_pressure += pressure[i][j];
-            total_temperature += temperature[i][j];
-        }
-    }
-    total_temperature /= (Nx * Ny);
-    total_density /= (Nx * Ny);
-    total_velocity /= (Nx * Ny);
-    total_pressure /= (Nx * Ny);
-
+// Расписание вывода: до 50000 -- каждые 1000 шагов, до 100000 -- каждые 10000,
+// дальше -- каждые 50000.
+// (В исходном коде было ещё условие "step > 1000000 && step % 100000 == 0",
+//  но оно уже входило в "step > 100000 && step % 50000 == 0" и ничего не добавляло.)
+bool is_output_step(int step_time) {
+    return (step_time <= 50000 && step_time % 1000 == 0) ||
+           (step_time > 50000 && step_time <= 100000 && step_time % 10000 == 0) ||
+           (step_time > 100000 && step_time % 50000 == 0);
 }
 
 void output_fields(int step_time) {
-    if ((step_time <= 50000 && step_time % 1000 == 0) || 
-        (step_time > 50000 && step_time <= 100000 && step_time % 10000 == 0) || 
-        (step_time > 100000 && step_time % 50000 == 0) || 
-        (step_time > 1000000 && step_time % 100000 == 0)){
-        // dump_all_fields(step_time);
-        // output_field_vti(step_time);
-        // output_field_vtk_evolution(step_time);
-        integral_params();
-        compute_nusselt();
-        output_integral_params(step_time);
-        output_field(step_time, "u");
-        output_field(step_time, "v");
-        // output_field(step_time, "rho");
-        output_field(step_time, "temperature");
-        output_to_same_file(step_time, "total_velocity");
-        output_to_same_file(step_time, "Nu_averaged_upper");
-        output_to_same_file(step_time, "Nu_averaged_bottom");
-        output_to_same_file(step_time, "eps_x");
-        output_to_same_file(step_time, "eps_y");
-        output_to_same_file(step_time, "eps_T_current");
+    if (!is_output_step(step_time)) {
+        return;
+    }
+
+    integral_params();
+    compute_nusselt();
+    output_integral_params(step_time);
+
+    output_field(step_time, "u");
+    output_field(step_time, "v");
+    output_field(step_time, "temperature");
+
+    append_to_file("total_velocity", step_time, total_velocity);
+    append_to_file("Nu_averaged_left", step_time, Nu_averaged_left);
+    append_to_file("eps_x", step_time, eps_x_current);
+    append_to_file("eps_y", step_time, eps_y_current);
+    append_to_file("eps_T_current", step_time, eps_T_current);
+
+    if (write_vtk) {
+        output_field_vtk_evolution(step_time);
     }
 }

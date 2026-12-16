@@ -1,150 +1,123 @@
 #pragma once
+
+// ===========================================================================
+// Поле температуры: MRT D2Q5.
+// ===========================================================================
+
+#include <array>
+
 #include "constants.h"
+#include "fields.h"
 
-
+// Температура -- нулевой момент: сумма функций распределения
 void compute_temperature() {
-    for (int i = 0; i <= Nx - 1; i++) {
-        for (int j = 0; j <= Ny - 1; j++) {
-            temporary_var_for_temperature = 0.0;
-            for (int k = 0; k < N_theta; k++) {
-                temporary_var_for_temperature += theta[i][j][k];
+    for (int i = 0; i < Nx; ++i) {
+        for (int j = 0; j < Ny; ++j) {
+            const auto& th = theta[i][j];
+            double sum = 0.0;
+            for (int k = 0; k < N_theta; ++k) {
+                sum += th[k];
             }
-            temperature[i][j] = temporary_var_for_temperature;
+            temperature[i][j] = sum;
         }
     }
 }
 
-void boundary_temperature(){
-    // adiabatic top and bottom
-    for (int i = 1; i < Nx - 1; i++) {
-        for (int k = 0; k < N_theta; k++) {
-            theta[i][0][k] = theta[i][1][k];
-            theta[i][Ny - 1][k] = theta[i][Ny - 2][k];
-        }
-    }
+// ===========================================================================
+// Столкновение (MRT) -- моменты живут только внутри ячейки
+// ===========================================================================
 
-    // left temperature_wall_left = 1.0
-    for (int j = 1; j < Ny - 1; j++) {
-        theta[0][j][1] = temperature_wall_left * (w_theta[1] + w_theta[3]) - theta[0][j][3];
-    }
+using ThetaPopulations = std::array<double, N_theta>;  // тот же тип, что и theta[i][j]
 
-    // right temperature_wall_left = 0.0
-    for (int j = 1; j < Ny - 1; j++) {
-        theta[Nx - 1][j][3] = temperature_wall_right * (w_theta[3] + w_theta[1]) - theta[Nx - 1][j][1];
-    }
+void collision_step_for_temperature() {
+    for (int i = 0; i < Nx; ++i) {
+        for (int j = 0; j < Ny; ++j) {
+            const auto& th = theta[i][j];
+            const double T = temperature[i][j];
+            const double ux = u[i][j][0];
+            const double uy = u[i][j][1];
 
-    // // vertical gradient
-    // for (int i = 0; i <= Nx - 1; i++) {
-    //     theta[i][0][2] = temperature_wall_bottom * (w_theta[2] + w_theta[4]) - theta[i][0][4];
-    //     theta[i][Ny - 1][4] = temperature_wall_top * (w_theta[4] + w_theta[2]) - theta[i][Ny - 1][2];
-    // }
-    // // periodic left and right
-    // for (int j = 0; j <= Ny - 1; j++) {
-    //     theta[0][j][1]    = theta[Nx-1][j][1];
-    //     theta[Nx-1][j][3] = theta[0][j][3];
-    // }
-    
-    
-    // for (int i = 0; i <= Nx - 1; i++) {
-    //     theta[i][0][2] = temperature_wall_bottom * (w_theta[2] + w_theta[4]) - theta[i][0][4];
-    //     theta[i][Ny - 1][4] = T_boundary_upper_wall[i] * (w_theta[4] + w_theta[2]) - theta[i][Ny - 1][2];
-    // }
-
-    // // adiabatic left and right
-    // for (int j = 0; j <= Ny - 1; j++) {
-    //     for (int k = 0; k < N_theta; k++) {
-    //         theta[0][j][k] = theta[1][j][k];
-    //         theta[Nx - 1][j][k] = theta[Nx - 2][j][k];
-    //     }
-    // }
-
-    
-
-}
-
-void streaming_temperature(){
-    for (int x = Nx - 1; x >= 1; x--) {
-        for (int y = Ny - 1; y >= 0; y--) {
-            theta[x][y][1] = theta[x - 1][y][1];
-        }
-    }
-
-    for (int x = Nx - 1; x >= 0; x--) {
-        for (int y = Ny - 1; y >= 1; y--) {
-            theta[x][y][2] = theta[x][y - 1][2];
-        }
-    }
-
-    for (int x = 0; x <= Nx - 2; x++) {
-        for (int y = 0; y <= Ny - 1; y++) {
-            theta[x][y][3] = theta[x + 1][y][3];
-        }
-    }
-
-    for (int x = 0; x <= Nx - 1; x++) {
-        for (int y = 0; y <= Ny - 2; y++) {
-            theta[x][y][4] = theta[x][y + 1][4];
-        }
-    }
-}
-
-void compute_n(){
-    for (int i = 0; i <= Nx - 1; i++) {
-            for (int j = 0; j <= Ny - 1; j++) {
-                for (int k = 0; k < N_theta; k++) {
-                    temp_var = 0.0;
-                    for (int l = 0; l <= 4; l++) {
-                        temp_var += (N[k][l] * theta[i][j][l]);
-                    }
-                    // в пространстве М для функции распределения температуры
-                    nm[i][j][k] = temp_var;
+            // n = N * theta
+            ThetaPopulations n;
+            for (int k = 0; k < N_theta; ++k) {
+                double sum = 0.0;
+                for (int l = 0; l < N_theta; ++l) {
+                    sum += N[k][l] * th[l];
                 }
+                n[k] = sum;
             }
-        }
-}
 
-void compute_n_eq(){
-    for (int i = 0; i <= Nx - 1; i++) {
-        for (int j = 0; j <= Ny - 1; j++) {
-            nm_eq[i][j][0] = temperature[i][j];
-            nm_eq[i][j][1] = (u[i][j][0] * temperature[i][j]) / sigma_t;
-            nm_eq[i][j][2] = (u[i][j][1] * temperature[i][j]) / sigma_t;
-            nm_eq[i][j][3] = w_strange * temperature[i][j];
-            nm_eq[i][j][4] = 0.0;
-        }
-    }
-}
+            // равновесные моменты
+            const ThetaPopulations n_eq = {
+                T,
+                (ux * T) / sigma_t,
+                (uy * T) / sigma_t,
+                w_strange * T,
+                0.0,
+            };
 
-void collide_n(){
-    for (int i = 0; i <= Nx - 1; i++) {
-        for (int j = 0; j <= Ny - 1; j++) {
-            for (int k = 0; k < N_theta; k++) {
-                nm[i][j][k] = (nm[i][j][k] * (1 - S_temperature[k] * dt) + 
-                                S_temperature[k] * dt * nm_eq[i][j][k]);
+            // релаксация
+            for (int k = 0; k < N_theta; ++k) {
+                n[k] = n[k] * (1 - S_temperature[k] * dt) + S_temperature[k] * dt * n_eq[k];
             }
-        }
-    }
-}
 
-void compute_theta(){
-    for (int i = 0; i <= Nx - 1; i++) {
-        for (int j = 0; j <= Ny - 1; j++) {
-            for (int k = 0; k < N_theta; k++) {
-                temp_var = 0.0;
-                for (int l = 0; l <= 4; l++) {
-                    temp_var += (N_reversed[k][l] * nm[i][j][l]);
+            // theta = N^-1 * n
+            auto& th_new = theta[i][j];
+            for (int k = 0; k < N_theta; ++k) {
+                double sum = 0.0;
+                for (int l = 0; l < N_theta; ++l) {
+                    sum += N_reversed[k][l] * n[l];
                 }
-                theta[i][j][k] = temp_var;
+                th_new[k] = sum;
             }
         }
     }
 }
 
-void collision_step_for_temperature(){
-    compute_n();
-    compute_n_eq();
-    collide_n();
-    compute_theta();
+// ===========================================================================
+// Перенос (streaming) и граничные условия
+// ===========================================================================
+
+// Перенос "на месте", два прохода по столбцам x (см. комментарий к streaming() в velocity.h):
+//   1) x по убыванию:   направление 1 из столбца x-1; направление 2 внутри столбца;
+//   2) x по возрастанию: направление 3 из столбца x+1; направление 4 внутри столбца.
+void streaming_temperature() {
+    for (int x = Nx - 1; x >= 0; --x) {
+        auto& col = theta[x];
+
+        for (int y = Ny - 1; y >= 1; --y) col[y][2] = col[y - 1][2];
+
+        if (x >= 1) {
+            const auto& prev = theta[x - 1];
+            for (int y = 0; y <= Ny - 1; ++y) col[y][1] = prev[y][1];
+        }
+    }
+
+    for (int x = 0; x <= Nx - 1; ++x) {
+        auto& col = theta[x];
+
+        for (int y = 0; y <= Ny - 2; ++y) col[y][4] = col[y + 1][4];
+
+        if (x <= Nx - 2) {
+            const auto& next = theta[x + 1];
+            for (int y = 0; y <= Ny - 1; ++y) col[y][3] = next[y][3];
+        }
+    }
+}
+
+// Левая и правая стенки -- заданная температура (anti-bounce-back),
+// верх и низ -- адиабатические (копия соседнего слоя).
+void boundary_temperature() {
+    for (int i = 1; i < Nx - 1; ++i) {
+        theta[i][0] = theta[i][1];
+        theta[i][Ny - 1] = theta[i][Ny - 2];
+    }
+
+    constexpr double w_wall = w_theta[1] + w_theta[3];
+    for (int j = 1; j < Ny - 1; ++j) {
+        theta[0][j][1] = temperature_wall_left * w_wall - theta[0][j][3];
+        theta[Nx - 1][j][3] = temperature_wall_right * w_wall - theta[Nx - 1][j][1];
+    }
 }
 
 void evolution_temperature_df() {

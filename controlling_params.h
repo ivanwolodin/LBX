@@ -1,131 +1,94 @@
 #pragma once
 
-#include "constants.h"
-
-
-int Ny = 200;
-int Nx = 200;
-
-int Nc = 9;
-int N_theta = 5;
-
-
-
-double sigma_t = 1.0; // ?
-
-const double sound_speed_squared = 1.0 / 3.0;
-
-const double sound_speed_squared_theta = 0.2;
-
-
 // ===========================================================================
-// ===================== DIMENSIONLESS CONSTANTS =============================
+// Управляющие параметры расчёта: сетка, безразмерные числа, времена
+// релаксации, граничные условия, критерии остановки.
+// Всё, что обычно правится между запусками, находится здесь.
 // ===========================================================================
 
-double Prandtl_number = 0.71;//7.01;
-// double Darcy_number = pow(10, -2);
-// double Darcy_number_bottom = pow(10, -4);
+#include <cmath>
+#include <string>
 
+// ---------------------------------------------------------------------------
+// Сетка и решётки
+// (constexpr: размеры известны на этапе компиляции -> компилятор разворачивает
+//  циклы по k и размещает массивы одним непрерывным блоком памяти)
+// ---------------------------------------------------------------------------
+constexpr int Nx = 200;
+constexpr int Ny = 200;
 
-double aspect_ratio = Ny / Nx;
+constexpr int Nc = 9;       // D2Q9 -- поле скорости
+constexpr int N_theta = 5;  // D2Q5 -- поле температуры
 
-// double permeability = Darcy_number * Ny * Ny;
-double porosity = 0.5;
+constexpr double sound_speed_squared = 1.0 / 3.0;  // c_s^2 для D2Q9
+constexpr double sound_speed_squared_theta = 0.2;  // c_s^2 для D2Q5
+constexpr double sigma_t = 1.0;
 
+constexpr double aspect_ratio = static_cast<double>(Ny) / Nx;
 
-double tau1 = 0.580;
-double viscosity = sound_speed_squared * (tau1 - 0.5);
+// ---------------------------------------------------------------------------
+// Безразмерные числа и времена релаксации
+// ---------------------------------------------------------------------------
+constexpr double Prandtl_number = 1.0;
+constexpr double Rayleigh_number = 100000.0;
 
-double tau_theta1 = ((viscosity / Prandtl_number) * (1.0 / (sigma_t * sound_speed_squared_theta))) + 0.5;
+constexpr double tau = 0.580;  // время релаксации по скорости
+constexpr double viscosity = sound_speed_squared * (tau - 0.5);
+constexpr double alpha = viscosity / Prandtl_number;  // температуропроводность
+constexpr double tau_theta =
+    (alpha * (1.0 / (sigma_t * sound_speed_squared_theta))) + 0.5;  // время релаксации по температуре
 
-double alpha = viscosity / Prandtl_number; // thermal diffusivity
+// ---------------------------------------------------------------------------
+// Температурные граничные условия
+// ---------------------------------------------------------------------------
+// Левая / правая стенки -- Дирихле, верх / низ -- адиабатические (см. boundary_temperature)
+constexpr double temperature_wall_left = 1.0;
+constexpr double temperature_wall_right = 0.0;
+constexpr double grad_T = temperature_wall_left - temperature_wall_right;
 
-// temperature boundary conditions
-double temperature_wall_left = 1.0; // 1.0 / 2.0;
-double temperature_wall_right = 0.0;
+// Опорная температура для приближения Буссинеска
+constexpr double temperature_ref = 0.5 * (temperature_wall_left + temperature_wall_right);
 
-double temperature_ref = temperature_wall_left / 2;
-double temperature_initial = 0.0;
+// Начальное поле температуры.
+//   false -- линейный профиль по y от низа (temperature_init_bottom) к верху (temperature_init_top);
+//   true  -- линейный по x между левой и правой стенками (согласован с граничными условиями:
+//            нет начального температурного скачка у стенок и неустойчивой стратификации,
+//            стационарное состояние достигается заметно быстрее).
+constexpr bool init_temperature_linear_in_x = false;
+constexpr double temperature_init_bottom = 1.0;
+constexpr double temperature_init_top = 0.0;
 
+// ---------------------------------------------------------------------------
+// Пористая среда (используется только в ячейках, где eps != 1)
+// ---------------------------------------------------------------------------
+constexpr double porosity = 0.6;
+constexpr double zeta = 1.0;  // параметр анизотропии проницаемости
+constexpr double permeability_y = 4.0;
+constexpr double permeability_x = permeability_y / zeta;
+constexpr double Darcy_number = permeability_x / (Ny * Ny);
 
-// classical approach
+// Проницаемость "чистой жидкости" (eps == 1): очень большое значение
+constexpr double infinite_permeability = permeability_y * 10000000;
 
-double temperature_wall_top = 0.0;
-double temperature_wall_bottom = 1.0;
-double grad_T = temperature_wall_left - temperature_wall_right;
-// double temperature_wall_bottom = (alpha * viscosity * Rayleigh_number) / (g_beta_t * Nx * permeability_y);
-// double grad_T = temperature_wall_bottom - temperature_wall_top;
-// double g_beta_t = (alpha * viscosity * Rayleigh_number) / (grad_T * Nx * Nx * Nx);
+// ---------------------------------------------------------------------------
+// Сила плавучести: g*beta_t выбирается так, чтобы получить заданное Ra
+// ---------------------------------------------------------------------------
+constexpr double length = Nx - 1;
+constexpr double g_beta_t =
+    (alpha * viscosity * Rayleigh_number) / (grad_T * length * length * length);
 
-// ================================================================
-// DOI:10.17072/1994-3598-2024-4-55-63
-// ================================================================
-// Anisotropy parameter
-double zeta = 1;
+// Диагностика (пишется в initial_params.txt). Число Маха должно быть << 1 (~< 0.1)
+const double characteristic_velocity = std::sqrt(g_beta_t * grad_T * Nx);
+const double Mach_number = std::sqrt(3.0) * characteristic_velocity;
+const double tau_article = 0.5 + Mach_number * std::sqrt((3.0 * Prandtl_number) / Rayleigh_number);
+constexpr double tau_theta_article = 0.5 + (5.0 * (tau - 0.5)) / (3.0 * Prandtl_number);
 
-// Permeability tensor
-double permeability_y = 1;
-double permeability_x = permeability_y / zeta;
-
-
-
-double Rayleigh_number_ann = 50;//(g_beta_t * grad_T * permeability_y * Ny) / (alpha * viscosity);
-double Rayleigh_number = 100000;
-double length = Nx - 1;
-double g_beta_t = (alpha * viscosity * Rayleigh_number) / (grad_T * length * length * length);
-// double g_beta_t = (Rayleigh_number_ann * (alpha * viscosity)) / (grad_T * permeability_y * Ny);
-// double Rayleigh_number = Rayleigh_number_ann * (Ny*Ny / permeability_y);
-// double permeability_y = (alpha * viscosity * Rayleigh_number) / (grad_T * Nx);
-// double permeability_x = permeability_y / zeta;
-double Darcy_number = permeability_x / (Ny * Ny);
-// ================================================================
-
-double characteristic_velocity = sqrt(g_beta_t * grad_T * Nx);
-double Mach_number = sqrt(3.0) * characteristic_velocity;
-
-// double tau = 0.5 + Mach_number * sqrt ((3.0 * Prandtl_number) / Rayleigh_number);
-// double tau_theta = 0.5 + (5.0 * (tau - 0.5)) / (3.0 * Prandtl_number);
-double tau = tau1;
-double tau_theta = tau_theta1;
-
-double tau_article = 0.5 + Mach_number * sqrt ((3.0 * Prandtl_number) / Rayleigh_number);
-double tau_theta_article = 0.5 + (5.0 * (tau - 0.5)) / (3.0 * Prandtl_number);
-
-// ===========================================================================
-// ================== FREQUENCY RELAXATION VECTORS ===========================
-// ===========================================================================
-
-
-double s7 = 1.0 / tau;
-double s8 = s7;
-
-double s0 = 1.9;
-double s1 = 1.9;
-double s2 = s1;
-double s3 = s0;
-double s4 = 1.2;
-double s5 = s0;
-double s6 = s4;
-
-const double S[9] = {
-    // s0,
-    // s1,
-    // s2,
-    // s3,
-    // s4,
-    // s5,
-    // s6,
-    // s7,
-    // s8,
-    // 0.8,
-    // 1.1,
-    // 1.1,
-    // 0.8,
-    // 1.2,
-    // 0.8,
-    // 1.2,
-    // 1.0 / tau,
-    // 1.0 / tau,
+// ---------------------------------------------------------------------------
+// Частоты релаксации MRT
+// ---------------------------------------------------------------------------
+// D2Q9, порядок моментов: rho, e, eps, jx, qx, jy, qy, pxx, pxy
+// (S[7] = S[8] = 1/tau определяют вязкость)
+constexpr double S[Nc] = {
     1.0,
     1.1,
     1.1,
@@ -137,16 +100,32 @@ const double S[9] = {
     1.0 / tau,
 };
 
-double ksi_0 = 1.0;
-double ksi_1 = 1.0 / tau_theta;
-double ksi_2 = 1.0 / tau_theta;
-double ksi_3 = 1.5;
-double ksi_4 = 1.5;
-
-const double S_temperature[5] = {
-    ksi_0,
-    ksi_1,
-    ksi_2,
-    ksi_3,
-    ksi_4,
+// D2Q5, порядок моментов: T, jx, jy, e, pxx
+// (S_temperature[1] = S_temperature[2] = 1/tau_theta определяют температуропроводность)
+constexpr double S_temperature[N_theta] = {
+    1.0,
+    1.0 / tau_theta,
+    1.0 / tau_theta,
+    1.5,
+    1.5,
 };
+
+constexpr double dt = 1.0;
+
+// ---------------------------------------------------------------------------
+// Управление расчётом
+// ---------------------------------------------------------------------------
+constexpr int steps_number = 10000000;
+constexpr int min_steps_before_stop = 3000000;  // раньше этого шага останов не проверяется
+constexpr int force_stop_step = 9000000;        // после него останов принудительный
+constexpr double convergence_criterion = 1.0e-10;
+
+// Каждые N шагов возвращать среднее давление к cs^2 (0 -- не делать). Давление определено с
+// точностью до константы, а баланс масс на стенках неидеален: без этого среднее p дрейфует
+// примерно на -3e-8 за шаг (за 10^7 шагов -- почти до нуля).
+constexpr int pressure_normalization_period = 1000;
+
+constexpr int final_dump_tag = 911;  // номер в именах файлов финального дампа (u_911.txt, ...)
+constexpr bool write_vtk = false;    // писать ли .vti/.pvd (ParaView) вместе с текстовыми полями
+
+const std::string output_dir = "res/";
